@@ -1,9 +1,18 @@
 import sqlite3
 import os
-from db_client import SQLITE_PATH
+from db_client import SQLITE_PATH, db
 
 def seed_database():
     conn = sqlite3.connect(SQLITE_PATH)
+    try:
+        _seed(conn)
+    finally:
+        conn.close()
+
+
+def _seed(conn):
+    # A fresh demo file has no tables yet; create them before seeding.
+    db.init_sqlite_schema(conn)
     cur = conn.cursor()
 
     cur.execute("DELETE FROM commands;")
@@ -153,8 +162,7 @@ def seed_database():
     """, commands_data)
 
     conn.commit()
-    conn.close()
-    print("Hydra command timestamp updated to 2026-09-25 17:47:00!")
+    print(f"Demo data seeded into {SQLITE_PATH}")
 
 if __name__ == "__main__":
     seed_database()
