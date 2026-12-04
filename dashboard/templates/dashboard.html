@@ -1045,22 +1045,25 @@
                             <div style="color: var(--primary);">➔</div>
                             <div style="text-align: center;"><strong>JSON Logs</strong><br><span style="font-size: 11px; color: var(--text-dim);">cowrie.json</span></div>
                             <div style="color: var(--primary);">➔</div>
-                            <div style="text-align: center;"><strong>Python Parser</strong><br><span style="font-size: 11px; color: var(--text-dim);">parse_logs.py</span></div>
+                            <div style="text-align: center;"><strong>Real-time Watcher</strong><br><span style="font-size: 11px; color: var(--text-dim);">log_watcher.py</span></div>
                             <div style="color: var(--primary);">➔</div>
-                            <div style="text-align: center;"><strong>MySQL / SQLite DB</strong><br><span style="font-size: 11px; color: var(--text-dim);">cowrie_logs</span></div>
+                            <div style="text-align: center;"><strong>MySQL</strong><br><span style="font-size: 11px; color: var(--text-dim);">cowrie_logs</span></div>
                             <div style="color: var(--primary);">➔</div>
                             <div style="text-align: center;"><strong>Flask REST API</strong><br><span style="font-size: 11px; color: var(--text-dim);">app.py</span></div>
                             <div style="color: var(--primary);">➔</div>
                             <div style="text-align: center;"><strong>SOC Dashboard</strong><br><span style="font-size: 11px; color: var(--text-dim);">HoneyWatch UI</span></div>
                         </div>
 
+                        <p style="font-size: 12px; color: var(--text-dim); margin-top: 10px;">parse_logs.py is a separate batch importer for historical logs; it is not part of the real-time path.</p>
+
                         <h3 style="font-size: 15px; margin-top: 24px; margin-bottom: 12px; color: var(--primary);">Environment & Database Configuration</h3>
                         <pre style="background: rgba(0,0,0,0.4); padding: 16px; border-radius: 8px; font-family: var(--font-mono); font-size: 12px; color: var(--text-muted);">
+COWRIE_DB_TYPE=mysql          (default; "sqlite" only for the local demo)
 COWRIE_DB_HOST=localhost
-COWRIE_DB_USER=cowrie_app
-COWRIE_DB_PASSWORD=your_mysql_password
 COWRIE_DB_NAME=cowrie_logs
-COWRIE_DB_TYPE=auto (MySQL or SQLite fallback)
+COWRIE_DB_USER=cowrie_app
+COWRIE_DB_PASSWORD=&lt;supplied at runtime, never stored in the repo&gt;
+HONEYWATCH_ENABLE_LOG_WATCHER=1   (0 disables the background watcher)
                         </pre>
                     </div>
                 </div>

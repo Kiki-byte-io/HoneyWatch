@@ -408,7 +408,7 @@ def generate_pdf_report(range_filter="all"):
         ["Sessions Observed", str(feat.get("sessions_observed", 0))],
         ["Commands Observed", str(feat.get("commands_observed", 0))],
         ["Average Command Interval (Gap)", f"{feat.get('average_gap', 0)} seconds"],
-        ["Fast Command Transitions (< 1.5s)", str(feat.get("fast_commands", 0))],
+        ["Fast Command Transitions (< 3s)", str(feat.get("fast_commands", 0))],
         ["Repeated Command Sequences", str(feat.get("repeated_sequences", 0))],
         ["Repeated Source IPs", str(feat.get("repeated_ips", 0))],
         ["High-Frequency Burst Sessions", str(feat.get("high_frequency_sessions", 0))]
