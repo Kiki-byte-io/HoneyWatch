@@ -22,6 +22,22 @@ def command(session, text, second):
     }
 
 
+class TimestampPrecisionTests(unittest.TestCase):
+    def test_fractional_seconds_are_preserved(self):
+        """Sub-second timing feeds the bot classifier and must match the
+        batch importer's format, or the same event is stored twice."""
+        self.assertEqual(
+            log_watcher.parse_timestamp("2026-09-15T09:27:44.494158Z"),
+            "2026-09-15 09:27:44.494158",
+        )
+
+    def test_whole_second_timestamps_keep_their_format(self):
+        self.assertEqual(
+            log_watcher.parse_timestamp("2026-09-15T09:27:44Z"),
+            "2026-09-15 09:27:44",
+        )
+
+
 class WatcherStatePersistenceTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

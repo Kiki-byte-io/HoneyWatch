@@ -71,7 +71,10 @@ def parse_timestamp(ts):
     if not ts:
         return None
     try:
-        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.%fZ").strftime("%Y-%m-%d %H:%M:%S")
+        # Keep microseconds: the batch importer (parse_logs.py) stores them, so
+        # dropping them made the same event look new, and the classifier needs
+        # sub-second command timing.
+        return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%S.%fZ").strftime("%Y-%m-%d %H:%M:%S.%f")
     except ValueError:
         try:
             return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M:%S")
