@@ -491,9 +491,7 @@ Node.js test runner
 
 ## My contribution
 
-HoneyWatch began as a collaborative academic cybersecurity project. My
-primary contribution focuses on the **Security Intelligence / Analysis
-Layer**:
+I built and maintain the **Security Intelligence / Analysis Layer**:
 
 - **Evidence Analyzer:** deterministic evidence extraction,
   authentication analysis, reconnaissance detection, command
@@ -506,17 +504,11 @@ Layer**:
 - **Mitigation Engine:** rule-based defensive recommendations with no
   automatic blocking
 
-I also carried out the subsequent engineering hardening on the
-`hardening/telemetry-audit` branch: reliable ingestion, the MySQL schema
-and isolated integration tests, the security audit and threat model,
-data-integrity fixes, and the verification work summarised above.
-
-### Team
-
-- **Khushi Kothari:** Security Intelligence / Analysis, engineering
-  hardening
-- **Noel George Francis:** Cowrie / Honeypot Infrastructure
-- **Shashank M V:** Dashboard / Monitoring Interface
+After the original academic project ended, I continued it alone and
+carried out the engineering hardening on the `hardening/telemetry-audit`
+branch: reliable ingestion, the MySQL schema and isolated integration
+tests, the security audit and threat model, data-integrity fixes, and
+the verification work summarised above.
 
 ------------------------------------------------------------------------
 
