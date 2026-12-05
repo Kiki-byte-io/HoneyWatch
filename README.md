@@ -20,33 +20,36 @@ internet-facing or multi-user production use; see
 
 ## Architecture
 
-``` text
-Controlled attacker (Kali VM, host-only network)
-        │  SSH :2222
-        ▼
-Cowrie honeypot  ──►  cowrie.json (JSON lines, attacker-controlled content)
-                              │
-              ┌───────────────┴────────────────┐
-              ▼                                ▼
-   log_watcher.py  (real-time)        parse_logs.py  (separate, one-off
-   polls every 2 s, resumes from       batch import of historical logs)
-   saved offsets after restarts               │
-              └───────────────┬────────────────┘
-                              ▼
-                    MySQL  (cowrie_logs)
-                              │
-              ┌───────────────┴────────────────────────────┐
-              ▼                                            ▼
-   Security intelligence                          Flask API (127.0.0.1 only)
-   • evidence_analyzer.py                                  │
-   • bot_human_classifier.py                     ┌─────────┴──────────┐
-   • ai_summarizer.py  (optional local LLM)      ▼                    ▼
-   • ai_mitigation.py  (advice only)          Dashboard        PDF report / CSV
+``` mermaid
+flowchart TD
+    subgraph UNTRUSTED["Untrusted attacker data"]
+        K["Kali VM<br/>controlled attacker"] -->|"SSH port 2222"| C["Cowrie honeypot"]
+        C --> L[("cowrie.json<br/>attacker-supplied content")]
+    end
+
+    L -->|"real time: polls every 2 s,<br/>resumes from saved offsets"| W["log_watcher.py"]
+    L -.->|"one-off import of<br/>historical logs"| P["parse_logs.py"]
+    W --> M[("MySQL<br/>cowrie_logs")]
+    P --> M
+
+    M --> I["Security intelligence<br/>evidence_analyzer, bot_human_classifier,<br/>ai_summarizer, ai_mitigation"]
+    O["Ollama local LLM<br/>(optional)"] -.-> I
+
+    subgraph LOCAL["Localhost only"]
+        A["Flask API 127.0.0.1:5000<br/>no login"]
+        A --> D["Dashboard"]
+        A --> R["PDF report and CSV export"]
+    end
+
+    M --> A
+    I --> A
 ```
 
-The real-time path is `log_watcher.py`, which the dashboard starts in a
-background thread. `parse_logs.py` is a separate batch importer and is
-not part of the live pipeline.
+Solid arrows are the real-time path. The dashed arrow from `parse_logs.py`
+is a separate batch importer for historical logs; it is not part of the
+live pipeline. The dashboard starts `log_watcher.py` in a background
+thread when run directly. Everything inside the top box is treated as
+untrusted data at every later step (see the [threat model](docs/THREAT_MODEL.md)).
 
 ------------------------------------------------------------------------
 
@@ -249,6 +252,11 @@ the tests, not errors.
 ``` bash
 node test_dashboard_xss.js
 ```
+
+The unit tests, the XSS tests and a dependency vulnerability scan also
+run automatically on every push through GitHub Actions
+(`.github/workflows/ci.yml`). Dependencies in `requirements.txt` are
+pinned to the exact versions the tests were run with.
 
 ### MySQL integration tests (opt-in, disposable database only)
 
