@@ -21,7 +21,8 @@ def parse_timestamp(ts):
         try:
             return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ")
         except ValueError:
-            return ts
+            # Strict-mode MySQL rejects non-dates in DATETIME(6) columns.
+            return None
 
 
 def load_events(paths):
@@ -64,7 +65,8 @@ def main():
         if not sid:
             continue
 
-        ts_str = str(parse_timestamp(e.get("timestamp"))) if e.get("timestamp") else None
+        parsed_ts = parse_timestamp(e.get("timestamp"))
+        ts_str = str(parsed_ts) if parsed_ts else None
 
         if eid == "cowrie.session.connect":
             sessions[sid] = {

@@ -79,7 +79,10 @@ def parse_timestamp(ts):
         try:
             return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%d %H:%M:%S")
         except ValueError:
-            return str(ts)
+            # Timestamp columns are DATETIME(6) under strict mode; a raw value
+            # would be rejected on every poll and block this record forever.
+            logger.warning("Storing NULL for unparseable timestamp %r", ts)
+            return None
 
 
 def _ensure_session_exists(session_id):
