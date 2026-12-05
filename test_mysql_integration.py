@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 
@@ -22,8 +23,8 @@ EXPECTED_COLUMNS = {
         "src_ip": ("varchar(45)", "YES", False, ""),
         "src_port": ("smallint unsigned", "YES", False, ""),
         "dst_port": ("smallint unsigned", "YES", False, ""),
-        "start_time": ("varchar(64)", "YES", False, ""),
-        "end_time": ("varchar(64)", "YES", False, ""),
+        "start_time": ("datetime(6)", "YES", False, ""),
+        "end_time": ("datetime(6)", "YES", False, ""),
         "duration_ms": ("bigint unsigned", "YES", False, ""),
     },
     "login_attempts": {
@@ -32,13 +33,13 @@ EXPECTED_COLUMNS = {
         "username": ("text", "YES", False, ""),
         "password": ("text", "YES", False, ""),
         "success": ("tinyint unsigned", "NO", False, ""),
-        "timestamp": ("varchar(64)", "YES", False, ""),
+        "timestamp": ("datetime(6)", "YES", False, ""),
     },
     "commands": {
         "id": ("bigint unsigned", "NO", True, "auto_increment"),
         "session_id": ("varchar(191)", "NO", False, ""),
         "input": ("text", "YES", False, ""),
-        "timestamp": ("varchar(64)", "YES", False, ""),
+        "timestamp": ("datetime(6)", "YES", False, ""),
     },
 }
 EXPECTED_FOREIGN_KEYS = {
@@ -502,7 +503,7 @@ class MySQLIngestionIntegrationTests(unittest.TestCase):
             self.assertEqual(len(commands), 1)
             self.assertEqual(commands[0]["session_id"], session_id)
             self.assertEqual(commands[0]["input"], "whoami")
-            self.assertEqual(commands[0]["timestamp"], "2026-10-10 10:00:00")
+            self.assertEqual(commands[0]["timestamp"], datetime(2026, 10, 10, 10, 0, 0))
 
             connect_event = {
                 "eventid": "cowrie.session.connect",
@@ -533,7 +534,7 @@ class MySQLIngestionIntegrationTests(unittest.TestCase):
             self.assertEqual(sessions[0]["src_ip"], "192.0.2.25")
             self.assertEqual(sessions[0]["src_port"], 43210)
             self.assertEqual(sessions[0]["dst_port"], 22)
-            self.assertEqual(sessions[0]["start_time"], "2026-10-10 10:01:00")
+            self.assertEqual(sessions[0]["start_time"], datetime(2026, 10, 10, 10, 1, 0))
             self.assertIsNone(sessions[0]["end_time"])
             self.assertIsNone(sessions[0]["duration_ms"])
             self.assertEqual(len(commands), 1, "Appending connect replayed the command")

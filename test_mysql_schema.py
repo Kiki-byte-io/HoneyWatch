@@ -42,8 +42,8 @@ class MySQLSchemaTests(unittest.TestCase):
                 "src_ip": r"VARCHAR\(45\) NULL",
                 "src_port": r"SMALLINT UNSIGNED NULL",
                 "dst_port": r"SMALLINT UNSIGNED NULL",
-                "start_time": r"VARCHAR\(64\) NULL",
-                "end_time": r"VARCHAR\(64\) NULL",
+                "start_time": r"DATETIME\(6\) NULL",
+                "end_time": r"DATETIME\(6\) NULL",
                 "duration_ms": r"BIGINT UNSIGNED NULL",
             },
             "login_attempts": {
@@ -52,13 +52,13 @@ class MySQLSchemaTests(unittest.TestCase):
                 "username": r"TEXT NULL",
                 "password": r"TEXT NULL",
                 "success": r"TINYINT UNSIGNED NOT NULL",
-                "timestamp": r"VARCHAR\(64\) NULL",
+                "timestamp": r"DATETIME\(6\) NULL",
             },
             "commands": {
                 "id": r"BIGINT UNSIGNED NOT NULL AUTO_INCREMENT",
                 "session_id": r"VARCHAR\(191\).*NOT NULL",
                 "input": r"TEXT NULL",
-                "timestamp": r"VARCHAR\(64\) NULL",
+                "timestamp": r"DATETIME\(6\) NULL",
             },
         }
         for table, columns in expected.items():

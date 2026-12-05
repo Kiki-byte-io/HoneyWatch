@@ -31,6 +31,12 @@ class TimestampPrecisionTests(unittest.TestCase):
             "2026-09-15 09:27:44.494158",
         )
 
+    def test_unparseable_timestamp_becomes_none(self):
+        """Timestamp columns are DATETIME(6) and MySQL runs in strict mode,
+        so a raw garbage string would be rejected on every poll and the
+        watcher would retry that record forever. Store NULL instead."""
+        self.assertIsNone(log_watcher.parse_timestamp("not-a-time"))
+
     def test_whole_second_timestamps_keep_their_format(self):
         self.assertEqual(
             log_watcher.parse_timestamp("2026-09-15T09:27:44Z"),

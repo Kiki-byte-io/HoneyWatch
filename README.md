@@ -434,9 +434,10 @@ honeypot logs.
   real-world traffic.
 - **LLM output** can still be wrong. The deterministic summary is the
   reference.
-- **Schema drift.** The original lab database stores timestamps as
-  `DATETIME(6)`, while `schema/mysql.sql` defines `VARCHAR(64)`. Both
-  work with the current code; they will be reconciled.
+- **Older lab databases** may differ from `schema/mysql.sql` in minor
+  column widths and nullability (for example `session_id VARCHAR(64)`
+  or `INT` ports). Timestamps are `DATETIME(6)` in both, and the code
+  works with either layout.
 - **Scale.** Several endpoints load whole tables per request, which is
   fine for lab volumes but not for large datasets.
 - **Development server.** Flask's built-in server is used; production
