@@ -66,7 +66,7 @@ untrusted data at every later step (see the [threat model](docs/THREAT_MODEL.md)
 | Dashboard hardening (XSS, CSV formula injection, Host checks, error handling) | `test_dashboard_xss.js`, `test_dashboard_security.py` |
 | Bot/human classifier scoring rules | `test_bot_human_classifier.py` (synthetic cases) |
 
-Totals at the time of writing: **119 Python unit tests** (1 opt-in MySQL
+Totals at the time of writing: **123 Python unit tests** (1 opt-in MySQL
 test skipped by default), **4 Node.js XSS tests**, and **14 MySQL
 integration tests** run on the Ubuntu VM.
 
@@ -242,7 +242,7 @@ Only test systems you own or are explicitly authorised to test.
 HONEYWATCH_ENABLE_LOG_WATCHER=0 python -m unittest discover
 ```
 
-Expected: `Ran 119 tests ... OK (skipped=1)`. The skipped test is the
+Expected: `Ran 123 tests ... OK (skipped=1)`. The skipped test is the
 opt-in MySQL integration test. Some log lines (for example "Access
 denied" or "database unavailable") are deliberate failures simulated by
 the tests, not errors.
