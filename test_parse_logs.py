@@ -1,6 +1,21 @@
+import os
 import unittest
+from unittest.mock import patch
 
 import parse_logs
+
+
+class BatchImporterDefaultsTests(unittest.TestCase):
+    def test_default_log_path_is_not_tied_to_one_machine(self):
+        """The default must follow the current user's home directory, the way
+        log_watcher.py does, instead of naming one person's VM account."""
+        self.assertNotIn("kiki-victim", parse_logs.LOG_GLOB)
+        self.assertEqual(
+            parse_logs.LOG_GLOB,
+            os.path.expanduser(
+                "~/cowrie-honeypot-capture/cowrie/var/log/cowrie/cowrie.json*"
+            ),
+        )
 
 
 class BatchImporterTimestampTests(unittest.TestCase):

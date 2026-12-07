@@ -6,7 +6,7 @@ from db_client import db
 
 LOG_GLOB = os.getenv(
     "COWRIE_LOG_GLOB",
-    "/home/kiki-victim/cowrie-honeypot-capture/cowrie/var/log/cowrie/cowrie.json*"
+    os.path.expanduser("~/cowrie-honeypot-capture/cowrie/var/log/cowrie/cowrie.json*")
 )
 # Also check local path fallback
 LOCAL_LOG_GLOB = os.path.join(os.path.dirname(__file__), "cowrie*.json*")
