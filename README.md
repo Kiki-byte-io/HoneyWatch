@@ -399,17 +399,27 @@ Architecture.
 
 ### Dashboard screenshots
 
+Captured from the lab VM against the live MySQL database: one recorded
+SSH session (1 login, 6 commands) from the host-only attacker VM.
+
 #### Overview Dashboard
 
-<img width="1785" height="848" alt="HoneyWatch overview dashboard" src="https://github.com/user-attachments/assets/6d1c42c7-ae40-4f6d-b8b5-ccc8803b20c9" />
+![HoneyWatch overview dashboard](docs/screenshots/overview.png)
 
-#### Attack Monitor
+#### Sessions
 
-<img width="1600" height="900" alt="HoneyWatch attack monitor" src="https://github.com/user-attachments/assets/3f7605a0-fb36-4cac-a495-f8052a810dfb" />
+![HoneyWatch sessions list](docs/screenshots/sessions.png)
 
-#### Command Analysis
+#### Session flow
 
-<img width="1600" height="900" alt="HoneyWatch command analysis" src="https://github.com/user-attachments/assets/c5b90784-1843-4c3b-b601-e3597c6d0794" />
+The login password is redacted; commands are shown with their identified
+intent.
+
+![HoneyWatch session flow for one SSH session](docs/screenshots/session-flow.png)
+
+#### Executive Report
+
+![HoneyWatch executive report preview](docs/screenshots/executive-report.png)
 
 ------------------------------------------------------------------------
 
