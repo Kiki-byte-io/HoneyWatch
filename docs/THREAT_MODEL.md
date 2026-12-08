@@ -119,10 +119,11 @@ reproduction before it was fixed.
 | R1 | Done and verified live (16 Nov 2026). The first dashboard start against `cowrie_logs` read the full log (16 events); a dedupe left counts unchanged at 12 commands and 2 logins, so nothing was missing; a restart processed nothing. | — |
 | R2 | Done. Note that the watcher's `ON DUPLICATE KEY` SQL is MySQL-only, so real-time ingestion does not work in SQLite mode. SQLite serves only the demo seed data and the tests. | — |
 | R3 | Partly done: `cowrie_app` is now limited to `SELECT`/`INSERT` (plus `UPDATE` on `sessions`). Still open: a separate read-only account for the dashboard. | Low |
-| R4 | Pin dependency versions (`requirements.txt` is unpinned) and run `pip-audit` in CI. | Medium |
+| R4 | Done. `requirements.txt` pins exact versions, and the GitHub Actions workflow runs `pip-audit` alongside the unit and XSS tests. | — |
 | R5 | Remove the watcher's `LOCAL_LOG_GLOB` fallback, which ingests any `cowrie*.json*` file in the project directory when the main log path is empty. | Medium |
 | R6 | Cap result sizes server-side: several endpoints load whole tables into memory on every request. | Low |
 | R7 | Invalidate the AI summary cache when a session gains new events. | Low |
+| R8 | Skip, rather than retry forever, a log record that fails on every insert. The watcher retries a failed record on the next poll so that a database outage loses nothing, but a record the database always rejects (for example, attacker input larger than a `TEXT` column under strict mode) stops ingestion of that log file and logs the same error every 2 seconds. Fix: count failures per record and, after a few, write it to a quarantine file and move on. | Low |
 
 ### Read-only checks for the Ubuntu VM
 
