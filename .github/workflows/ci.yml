@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main, hardening/telemetry-audit]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # Never start the background log watcher or touch a real log during tests.
+      HONEYWATCH_ENABLE_LOG_WATCHER: "0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Python unit tests
+        run: python -m unittest discover -v
+
+      - name: Dashboard XSS tests
+        run: node test_dashboard_xss.js
+
+      - name: Dependency vulnerability scan
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
+# The MySQL integration tests are not run here: they need a disposable MySQL
+# database and are opt-in by design (see "Running the tests" in the README).

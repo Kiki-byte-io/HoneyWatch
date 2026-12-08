@@ -1,16 +1,52 @@
-import unittest
+import importlib
 import json
 import os
 import sys
+import unittest
+from unittest.mock import patch
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "dashboard"))
 
-from app import app
+WATCHER_ENABLE_ENV = "HONEYWATCH_ENABLE_LOG_WATCHER"
+
+import app as dashboard_module
+import db_client
+import tempfile
 
 class HoneyWatchTestCase(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # These are smoke tests of the HTTP layer. Point them at a throwaway
+        # SQLite file so they never read a real telemetry database, and
+        # restore the module settings because the MySQL integration tests
+        # reject a db_client configuration that differs from the environment.
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls._saved = (db_client.DB_TYPE, db_client.SQLITE_PATH)
+        db_client.DB_TYPE = "sqlite"
+        db_client.SQLITE_PATH = os.path.join(cls._tmp.name, "test_app.db")
+
+    @classmethod
+    def tearDownClass(cls):
+        db_client.DB_TYPE, db_client.SQLITE_PATH = cls._saved
+        cls._tmp.cleanup()
+
     def setUp(self):
-        self.app = app.test_client()
+        self.app = dashboard_module.app.test_client()
         self.app.testing = True
+
+    def test_import_does_not_start_watcher_when_enabled_by_default(self):
+        import log_watcher
+
+        try:
+            with patch.dict(os.environ, {WATCHER_ENABLE_ENV: "1"}):
+                with patch.object(
+                    log_watcher, "start_realtime_log_watcher"
+                ) as start_watcher:
+                    importlib.reload(dashboard_module)
+                    start_watcher.assert_not_called()
+        finally:
+            # Reload after both patches exit so the module holds the real function.
+            importlib.reload(dashboard_module)
 
     def test_index_page(self):
         response = self.app.get('/')

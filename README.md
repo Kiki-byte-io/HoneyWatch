@@ -1,526 +1,540 @@
 # HoneyWatch
 
-### AI-Powered Honeypot Attack Monitoring & Security Intelligence
+### Honeypot Attack Monitoring & Security Intelligence
 
 HoneyWatch is a controlled cybersecurity monitoring platform built
 around the [Cowrie](https://github.com/cowrie/cowrie) SSH/Telnet
-honeypot. It captures attacker interactions, structures honeypot
-telemetry, analyzes observed behavior, generates security intelligence,
-and presents the results through a Flask monitoring dashboard and
-executive reporting layer.
+honeypot. It ingests Cowrie's JSON telemetry in real time, stores it in
+MySQL, analyses attacker behaviour, and presents the results through a
+Flask dashboard and a PDF executive report.
 
 > **Python establishes the facts. The LLM explains the facts.**
+
+**Status:** portfolio-grade lab project, verified in a VirtualBox lab
+(see [What is verified](#what-is-verified)). It is not hardened for
+internet-facing or multi-user production use; see
+[Known limitations](#known-limitations) and the
+[threat model](docs/THREAT_MODEL.md).
 
 ------------------------------------------------------------------------
 
 ## Architecture
 
-``` text
-Controlled Attacker
-       │
-       ▼
-Cowrie SSH/Telnet Honeypot
-       │
-       ▼
-Cowrie JSON Logs
-       │
-       ▼
-Python Parser (parse_logs.py)
-       │
-       ▼
-MySQL (cowrie_logs)
-       │
-       ▼
-Security Intelligence
- ┌────────────────────────┐
- │ Evidence Analyzer      │
- │ Bot/Human Classifier   │
- │ AI Attack Summarizer   │
- │ Mitigation Engine      │
- └────────────┬───────────┘
-              │
-              ▼
-          Flask API
-              │
-              ▼
-     HoneyWatch Dashboard
-              │
-              ▼
-      Executive PDF Report
+``` mermaid
+flowchart TD
+    subgraph UNTRUSTED["Untrusted attacker data"]
+        K["Kali VM<br/>controlled attacker"] -->|"SSH port 2222"| C["Cowrie honeypot"]
+        C --> L[("cowrie.json<br/>attacker-supplied content")]
+    end
+
+    L -->|"real time: polls every 2 s,<br/>resumes from saved offsets"| W["log_watcher.py"]
+    L -.->|"one-off import of<br/>historical logs"| P["parse_logs.py"]
+    W --> M[("MySQL<br/>cowrie_logs")]
+    P --> M
+
+    M --> I["Security intelligence<br/>evidence_analyzer, bot_human_classifier,<br/>ai_summarizer, ai_mitigation"]
+    O["Ollama local LLM<br/>(optional)"] -.-> I
+
+    subgraph LOCAL["Localhost only"]
+        A["Flask API 127.0.0.1:5000<br/>no login"]
+        A --> D["Dashboard"]
+        A --> R["PDF report and CSV export"]
+    end
+
+    M --> A
+    I --> A
+```
+
+Solid arrows are the real-time path. The dashed arrow from `parse_logs.py`
+is a separate batch importer for historical logs; it is not part of the
+live pipeline. The dashboard starts `log_watcher.py` in a background
+thread when run directly. Everything inside the top box is treated as
+untrusted data at every later step (see the [threat model](docs/THREAT_MODEL.md)).
+
+------------------------------------------------------------------------
+
+## What is verified
+
+| Capability | Evidence |
+|---|---|
+| Real-time ingestion (offsets, partial lines, malformed JSON, rotation, retries) | `test_log_watcher.py` |
+| Restarts do not re-ingest the log | `test_log_watcher_state.py`; verified on the VM against a test database and against live data |
+| MySQL schema contract and isolated integration flow | `test_mysql_schema.py`; `test_mysql_integration.py` (14/14 on the VM, opt-in) |
+| Evidence extraction and grounded AI summaries | `test_evidence_analyzer.py`, `test_ai_summarizer.py` |
+| Advisory-only mitigations | `test_ai_mitigation.py` |
+| PDF report (escaping, real UTC timestamps, scope disclosure) | `test_report_generator.py`, plus a sample PDF inspected page by page |
+| Dashboard hardening (XSS, CSV formula injection, Host checks, error handling) | `test_dashboard_xss.js`, `test_dashboard_security.py` |
+| Bot/human classifier scoring rules | `test_bot_human_classifier.py` (synthetic cases) |
+
+Totals at the time of writing: **123 Python unit tests** (1 opt-in MySQL
+test skipped by default), **4 Node.js XSS tests**, and **14 MySQL
+integration tests** run on the Ubuntu VM.
+
+What has **not** been established: the classifier's accuracy on labelled
+real-world traffic, and behaviour under internet exposure or heavy load.
+
+------------------------------------------------------------------------
+
+## Quick start: demo mode (no MySQL, no honeypot)
+
+This runs the dashboard on any machine with Python 3.12+ using seeded
+demo data in a local SQLite file. The demo data is synthetic lab
+traffic.
+
+**Linux / macOS**
+
+``` bash
+git clone https://github.com/Kiki-byte-io/HoneyWatch.git
+cd HoneyWatch
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+
+export COWRIE_DB_TYPE=sqlite COWRIE_SQLITE_PATH="$PWD/demo.db" HONEYWATCH_ENABLE_LOG_WATCHER=0
+python seed_vm_logs.py          # creates demo.db and fills it with demo data
+python dashboard/app.py         # then open http://127.0.0.1:5000
+```
+
+**Windows (PowerShell)**
+
+``` powershell
+git clone https://github.com/Kiki-byte-io/HoneyWatch.git
+cd HoneyWatch
+python -m venv .venv; .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+$env:COWRIE_DB_TYPE="sqlite"; $env:COWRIE_SQLITE_PATH="$PWD\demo.db"; $env:HONEYWATCH_ENABLE_LOG_WATCHER="0"
+python seed_vm_logs.py
+python dashboard/app.py
+```
+
+Notes:
+
+- If PowerShell refuses to run `Activate.ps1`, allow local scripts for
+  this window only with
+  `Set-ExecutionPolicy -Scope Process RemoteSigned`.
+- `seed_vm_logs.py` **replaces** all rows in the SQLite file it is
+  pointed at. It never touches MySQL.
+- The watcher is disabled in demo mode because its upsert SQL is
+  MySQL-only.
+- `*.db` files are git-ignored.
+
+------------------------------------------------------------------------
+
+## Full lab setup (Ubuntu VM)
+
+The reference lab uses two VirtualBox VMs on a host-only network: Kali
+as the controlled attacker and Ubuntu running Cowrie, MySQL and
+HoneyWatch. The honeypot VM also has a NAT adapter for package
+installation.
+
+### 1. Cowrie
+
+``` bash
+sudo apt update
+sudo apt install -y git python3-venv python3-pip
+git clone https://github.com/cowrie/cowrie.git
+cd cowrie
+python3 -m venv cowrie-env && source cowrie-env/bin/activate
+pip install -e .
+cp src/cowrie/data/etc/cowrie.cfg.dist src/cowrie/data/etc/cowrie.cfg
+cowrie start && cowrie status
+sudo ss -tlnp | grep 2222
+```
+
+Cowrie writes JSON events (`cowrie.session.connect`,
+`cowrie.login.success`, `cowrie.login.failed`, `cowrie.command.input`,
+`cowrie.session.closed`) to `var/log/cowrie/cowrie.json`. Point
+HoneyWatch at that file with `COWRIE_LOG_GLOB` (see
+[Configuration](#configuration)).
+
+### 2. MySQL database and a least-privilege account
+
+``` bash
+sudo apt install -y mysql-server
+sudo mysql -e "CREATE DATABASE cowrie_logs CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+sudo mysql cowrie_logs < schema/mysql.sql
+sudo mysql        # opens a MySQL prompt as the administrator
+```
+
+At the `mysql>` prompt, create the application account with a password
+of your choice, typed there rather than in a shell command:
+
+``` sql
+CREATE USER 'cowrie_app'@'localhost' IDENTIFIED BY '<choose-a-password>';
+GRANT SELECT, INSERT, UPDATE ON cowrie_logs.sessions       TO 'cowrie_app'@'localhost';
+GRANT SELECT, INSERT         ON cowrie_logs.login_attempts TO 'cowrie_app'@'localhost';
+GRANT SELECT, INSERT         ON cowrie_logs.commands       TO 'cowrie_app'@'localhost';
+```
+
+These grants match exactly what the application runs. It never deletes,
+alters or drops anything.
+
+### 3. HoneyWatch
+
+``` bash
+git clone https://github.com/Kiki-byte-io/HoneyWatch.git ~/HoneyWatch
+cd ~/HoneyWatch
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+Create a private settings loader outside the repository. It asks for
+the password each time with hidden input, so the password is never
+stored on disk or in shell history:
+
+``` bash
+mkdir -p ~/.config/honeywatch && cat > ~/.config/honeywatch/live.env <<'EOF'
+export COWRIE_DB_TYPE=mysql COWRIE_DB_HOST=localhost COWRIE_DB_NAME=cowrie_logs COWRIE_DB_USER=cowrie_app
+export COWRIE_LOG_GLOB="$HOME/cowrie/var/log/cowrie/cowrie.json*"
+read -s -p "cowrie_app password: " COWRIE_DB_PASSWORD; echo; export COWRIE_DB_PASSWORD
+EOF
+chmod 600 ~/.config/honeywatch/live.env
+```
+
+Adjust `COWRIE_LOG_GLOB` if Cowrie's log lives elsewhere.
+
+### 4. Run
+
+``` bash
+cd ~/HoneyWatch && source .venv/bin/activate && source ~/.config/honeywatch/live.env
+python dashboard/app.py
+```
+
+Open `http://127.0.0.1:5000` in a browser **inside the VM**. The server
+binds to localhost only, because the dashboard has no authentication.
+Leave the terminal open while you use it; Ctrl+C stops it.
+
+Running `dashboard/app.py` directly also starts the log watcher. It
+saves its read position to `~/.honeywatch/watcher_state.json`, so
+restarts continue where they left off. Importing the app under a WSGI
+server does not start the watcher.
+
+### 5. Optional: local LLM summaries
+
+The AI summary uses a local [Ollama](https://ollama.com) model
+(`llama3.2:3b` on `localhost:11434`) when one is available:
+
+``` bash
+ollama pull llama3.2:3b
+```
+
+Without Ollama, HoneyWatch falls back to a deterministic summary built
+only from stored evidence. Model output is length-checked before it is
+displayed, and the prompt tells the model to treat attacker-typed log
+content as data, not instructions.
+
+### 6. Generate telemetry (from Kali)
+
+``` bash
+ssh -p 2222 root@<HONEYPOT_HOST_ONLY_IP>
+whoami; id; uname -a; ls -la; cat /etc/passwd; exit
+```
+
+Only test systems you own or are explicitly authorised to test.
+
+------------------------------------------------------------------------
+
+## Running the tests
+
+### Unit tests (no database needed)
+
+``` bash
+HONEYWATCH_ENABLE_LOG_WATCHER=0 python -m unittest discover
+```
+
+Expected: `Ran 123 tests ... OK (skipped=1)`. The skipped test is the
+opt-in MySQL integration test. Some log lines (for example "Access
+denied" or "database unavailable") are deliberate failures simulated by
+the tests, not errors.
+
+### Dashboard XSS tests (Node.js 18+)
+
+``` bash
+node test_dashboard_xss.js
+```
+
+The unit tests, the XSS tests and a dependency vulnerability scan also
+run automatically on every push through GitHub Actions
+(`.github/workflows/ci.yml`). Dependencies in `requirements.txt` are
+pinned to the exact versions the tests were run with.
+
+### MySQL integration tests (opt-in, disposable database only)
+
+These tests create the schema and insert and delete their own rows, so
+they need a **separate disposable database and account**. They refuse
+to run against `cowrie_logs`, and they require a database name starting
+with `honeywatch_test_`.
+
+One-time setup, at the `sudo mysql` prompt:
+
+``` sql
+CREATE DATABASE honeywatch_test_integration CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'honeywatch_test'@'localhost' IDENTIFIED BY '<choose-a-test-password>';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, REFERENCES
+  ON honeywatch_test_integration.* TO 'honeywatch_test'@'localhost';
+```
+
+Run them:
+
+``` bash
+export COWRIE_DB_TYPE=mysql COWRIE_DB_HOST=localhost \
+       COWRIE_DB_NAME=honeywatch_test_integration COWRIE_DB_USER=honeywatch_test
+read -s -p "honeywatch_test password: " COWRIE_DB_PASSWORD; echo; export COWRIE_DB_PASSWORD
+HONEYWATCH_ENABLE_LOG_WATCHER=0 HONEYWATCH_MYSQL_INTEGRATION=1 python -m unittest test_mysql_integration -v
+```
+
+Expected: 14 tests, all `ok`. Close the terminal afterwards to clear the
+test settings.
+
+------------------------------------------------------------------------
+
+## Controlled end-to-end check
+
+This proves the real-time path (log file → watcher → MySQL) and the
+restart guarantee using a three-event fixture and the **test** database.
+Load the test settings from the previous section first. The guard line
+refuses to run unless the test database is selected.
+
+``` bash
+[ "$COWRIE_DB_NAME" = honeywatch_test_integration ] && {
+  rm -rf /tmp/hw-check && mkdir -p /tmp/hw-check
+  printf '%s\n' \
+    '{"eventid":"cowrie.session.connect","session":"hwe2echeck1","src_ip":"203.0.113.9","src_port":4000,"dst_port":2222,"timestamp":"2026-11-14T01:00:00.000000Z"}' \
+    '{"eventid":"cowrie.login.failed","session":"hwe2echeck1","username":"root","password":"x","timestamp":"2026-11-14T01:00:01.000000Z"}' \
+    '{"eventid":"cowrie.command.input","session":"hwe2echeck1","input":"whoami","timestamp":"2026-11-14T01:00:02.000000Z"}' \
+    > /tmp/hw-check/cowrie.json
+  export COWRIE_LOG_GLOB=/tmp/hw-check/cowrie.json HONEYWATCH_WATCHER_STATE=/tmp/hw-check/state.json
+  python log_watcher.py      # expect: 3 new log events processed
+  python log_watcher.py      # expect: 0 (restart resumes from the saved offset)
+} || echo "STOPPED: test database settings are not loaded"
+```
+
+To see the events in the UI, run `python dashboard/app.py` in the same
+terminal and open the Sessions page.
+
+Afterwards, remove the fixture rows by their session ID. MySQL prompts
+for the test password:
+
+``` bash
+mysql -u honeywatch_test -p honeywatch_test_integration -e "
+DELETE FROM commands WHERE session_id='hwe2echeck1';
+DELETE FROM login_attempts WHERE session_id='hwe2echeck1';
+DELETE FROM sessions WHERE session_id='hwe2echeck1';"
+rm -rf /tmp/hw-check
 ```
 
 ------------------------------------------------------------------------
 
-## Security Intelligence Layer
+## Configuration
 
-### 1. Evidence Analyzer
-
-The Evidence Analyzer performs deterministic analysis of captured Cowrie
-data.
-
-It identifies:
-
--   Successful and failed authentication attempts
--   Executed commands
--   Reconnaissance activity
--   Session information
--   Command-level meanings
--   Authentication and activity patterns
-
-The analyzer establishes verified evidence before AI-generated
-interpretation.
-
-### 2. Bot vs Human Behavioral Classifier
-
-HoneyWatch includes an explainable heuristic classifier that produces a
-**0--100 automation score** using four behavioral indicators:
-
-  Indicator             What it examines
-  --------------------- -------------------------------------
-  Command Timing        Time gaps between commands
-  Repeated Sequences    Repeated command patterns
-  Repeated Source IPs   IP reuse across sessions
-  Session Frequency     Frequency of sessions from a source
-
-Possible assessments:
-
-``` text
-Insufficient Evidence
-Possibly Automated
-Likely Automated
-```
-
-The score is a behavioral indicator, not proof that a session was
-automated.
-
-### 3. AI Attack Summarizer
-
-HoneyWatch uses a local **Llama 3.2 3B** model through **Ollama**.
-
-``` text
-MySQL
-  ↓
-Evidence Analyzer
-  ↓
-Verified Security Facts
-  ↓
-Llama 3.2 3B
-  ↓
-Natural-Language Security Summary
-```
-
-The LLM receives structured findings rather than being treated as the
-source of truth for security evidence. This helps separate deterministic
-analysis from language-model interpretation.
-
-### 4. Mitigation Engine
-
-The mitigation layer maps verified observations to defensive
-recommendations, such as:
-
--   Reviewing SSH authentication controls
--   Monitoring reconnaissance activity
--   Monitoring access to sensitive account information
--   Reviewing rate limiting for repeated failed authentication attempts
-
-The system provides recommendations rather than automatically blocking
-attackers.
+| Variable | Default | Purpose |
+|---|---|---|
+| `COWRIE_DB_TYPE` | `mysql` | `mysql`, or `sqlite` for the local demo. `auto` falls back to SQLite with a logged warning. |
+| `COWRIE_DB_HOST` | `localhost` | MySQL host |
+| `COWRIE_DB_NAME` | `cowrie_logs` | Database name |
+| `COWRIE_DB_USER` | `cowrie_app` | Database account |
+| `COWRIE_DB_PASSWORD` | *(empty)* | Supply at runtime; never commit it |
+| `COWRIE_SQLITE_PATH` | `cowrie_logs.db` in the repo | SQLite file for demo mode |
+| `COWRIE_LOG_GLOB` | `~/cowrie-honeypot-capture/cowrie/var/log/cowrie/cowrie.json*` | Cowrie JSON log files to watch |
+| `HONEYWATCH_ENABLE_LOG_WATCHER` | `1` | `0` disables the watcher when running `dashboard/app.py` |
+| `HONEYWATCH_WATCHER_STATE` | `~/.honeywatch/watcher_state.json` | Where the watcher saves read offsets |
+| `HONEYWATCH_TRUSTED_HOSTS` | `127.0.0.1,localhost` | Host headers the dashboard accepts |
+| `HONEYWATCH_MYSQL_INTEGRATION` | *(unset)* | `1` opts in to the MySQL integration tests |
 
 ------------------------------------------------------------------------
 
-## Example Analysis
+## Security intelligence layer
 
-A captured session may contain:
+### Evidence analyzer
 
-``` text
-whoami
-id
-uname -a
-ls -la
-cat /etc/passwd
-exit
-```
+Deterministic extraction from stored telemetry: successful and failed
+logins, executed commands, reconnaissance commands, and a meaning for
+each known command. Unknown commands are labelled as unrecognised rather
+than given a guessed meaning, and missing fields are reported as
+unknown, never filled in.
 
-The deterministic layer can identify these as system/account
-reconnaissance activity. The verified findings are then passed to the
-local LLM to generate an analyst-readable summary.
+### Bot vs human classifier
+
+An explainable heuristic that produces a 0–100 automation score:
+
+| Indicator | Max points |
+|---|---:|
+| Command timing (share of gaps under 3 seconds) | 40 |
+| Repeated command sequences across sessions | 40 |
+| High session frequency from one source | 20 |
+| Repeated source IP | context only, not scored |
+
+It only reaches a conclusion with at least 3 sessions, 10 commands and 2
+non-zero indicators. The possible results are *Likely Automated*
+(≥ 60), *Possibly Automated* (≥ 30) and *Insufficient Evidence*. It is a
+behavioural indicator, not proof, and it has not been evaluated against
+labelled real-world traffic.
+
+### AI attack summary
+
+A deterministic summary is always produced from verified evidence. If a
+local Llama 3.2 3B model is available through Ollama, it rewrites that
+evidence as prose, under constraints. The assessment logic only states
+what the telemetry supports; for example, a session with no logins or
+commands is never described as an attack.
+
+### Mitigation recommendations
+
+Rule-based, evidence-linked recommendations, each with its reason. They
+are advice for a human to review; HoneyWatch never blocks or changes
+anything on its own.
 
 An observed command is evidence that the command was entered into the
-honeypot; it is not automatically proof of successful execution,
-compromise, malware execution, or real-world impact.
+honeypot. It is not proof of successful execution, compromise, or
+real-world impact.
 
 ------------------------------------------------------------------------
 
 ## Dashboard
 
-HoneyWatch provides views for:
+Views: Overview, Attack Monitor, Sessions (with per-session flow), IP
+Analysis, Command Analysis, Credentials (passwords always redacted),
+Timeline, Log Viewer, Executive Report (PDF), and Settings &
+Architecture.
 
--   Overview Dashboard
--   Attack Monitor
--   Sessions
--   IP Analysis
--   Command Analysis
--   Credentials
--   Timeline
--   Log Viewer
--   Executive Report
--   Settings & Architecture
+### Dashboard screenshots
 
-The dashboard provides visibility into captured sessions, attacker IPs,
-commands, behavioral analysis, AI-generated summaries, and reporting.
-
-### Dashboard Screenshots
+Captured from the lab VM against the live MySQL database: one recorded
+SSH session (1 login, 6 commands) from the host-only attacker VM.
 
 #### Overview Dashboard
 
-<img width="1785" height="848" alt="Screenshot (3085) trim" src="https://github.com/user-attachments/assets/6d1c42c7-ae40-4f6d-b8b5-ccc8803b20c9" />
+![HoneyWatch overview dashboard](docs/screenshots/overview.png)
 
-The HoneyWatch overview combines attack telemetry, session statistics,
-command activity, source IP analysis, and behavioral automation scoring
-in a single monitoring interface.
+#### Sessions
 
-#### Attack Monitor
+![HoneyWatch sessions list](docs/screenshots/sessions.png)
 
-<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/3f7605a0-fb36-4cac-a495-f8052a810dfb" />
+#### Session flow
 
+The login password is redacted; commands are shown with their identified
+intent.
 
-The Attack Monitor provides a chronological view of captured authentication
-and command events from Cowrie honeypot sessions.
+![HoneyWatch session flow for one SSH session](docs/screenshots/session-flow.png)
 
-#### Command Analysis
+#### Executive Report
 
-<img width="1600" height="900" alt="image" src="https://github.com/user-attachments/assets/c5b90784-1843-4c3b-b601-e3597c6d0794" />
-
-Command Analysis aggregates captured command payloads and maps observed
-commands to their identified intent or meaning across sessions.
+![HoneyWatch executive report preview](docs/screenshots/executive-report.png)
 
 ------------------------------------------------------------------------
 
-## Executive Reporting
+## Security
 
-HoneyWatch includes executive PDF reporting with:
+The full threat model, audit findings, fixes and remaining risks are in
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). In short:
 
--   Date-scope filtering
--   Attack statistics
--   Visual charts
--   Security intelligence summaries
--   Report generation from analyzed honeypot data
+- Attacker-controlled values are treated as data at every boundary:
+  parameterised SQL, text-only DOM rendering, escaped PDF markup,
+  formula-safe CSV export, and an LLM prompt marked as untrusted.
+- The dashboard binds to `127.0.0.1`, validates Host headers against
+  DNS rebinding, sets baseline security headers, and returns generic
+  error messages.
+- Credentials come only from the environment. The application database
+  account has only the privileges the code uses.
+- Captured passwords are stored for research but never shown in the UI,
+  reports or exports.
 
-------------------------------------------------------------------------
-
-## Technology Stack
-
-**Security** - Cowrie SSH/Telnet Honeypot - Kali Linux - Ubuntu Linux -
-Honeypot telemetry analysis - Behavioral heuristics
-
-**AI & Security Intelligence** - Python - Llama 3.2 3B - Ollama -
-Heuristic classification - Prompt engineering - Deterministic evidence
-analysis
-
-**Backend & Data** - Flask - MySQL - REST APIs - JSON log processing
-
-**Infrastructure** - VirtualBox - Linux - Git / GitHub
+Never commit passwords, API keys, `.env` files, database dumps or raw
+honeypot logs.
 
 ------------------------------------------------------------------------
 
-## Key Metrics
+## Known limitations
 
-  Component                       Implementation
-  ------------------------------- -----------------------
-  Security intelligence modules   **4**
-  Behavioral indicators           **4**
-  Automation score                **0--100**
-  Local LLM                       **Llama 3.2 3B**
-  LLM Runtime                     **Ollama**
-  Database                        **MySQL**
-  Backend                         **Flask**
-  Honeypot                        **Cowrie SSH/Telnet**
-
-------------------------------------------------------------------------
-
-## My Contribution
-
-HoneyWatch is a collaborative academic cybersecurity project.
-
-My primary contribution focuses on the **Security Intelligence /
-Analysis Layer**.
-
-### Developed components
-
-**Evidence Analyzer** - Deterministic security evidence extraction -
-Authentication analysis - Reconnaissance detection - Command
-interpretation
-
-**Bot/Human Behavioral Classifier** - Explainable 0--100 automation
-scoring - Four behavioral indicators - Evidence-aware classification
-
-**AI Attack Summarizer** - Local Llama 3.2 3B deployment - Ollama-based
-inference - Verified-evidence → LLM pipeline - Prompt constraints to
-reduce unsupported claims
-
-**Mitigation Engine** - Rule-based defensive recommendations -
-Observation-to-mitigation mapping - No automatic blocking
-
-### Team
-
--   **Khushi Kothari** --- Security Intelligence / Analysis
--   **Noel George Francis** --- Cowrie / Honeypot Infrastructure
--   **Shashank M V** --- Dashboard / Monitoring Interface
+- **No authentication.** Safe only while bound to localhost on a
+  single-user lab machine. Do not expose port 5000.
+- **Heuristic classifier.** It has not been validated against labelled
+  real-world traffic.
+- **LLM output** can still be wrong. The deterministic summary is the
+  reference.
+- **Older lab databases** may differ from `schema/mysql.sql` in minor
+  column widths and nullability (for example `session_id VARCHAR(64)`
+  or `INT` ports). Timestamps are `DATETIME(6)` in both, and the code
+  works with either layout.
+- **Scale.** Several endpoints load whole tables per request, which is
+  fine for lab volumes but not for large datasets.
+- **Development server.** Flask's built-in server is used; production
+  would need a WSGI server and a separately supervised watcher.
+- Cowrie is a medium-interaction honeypot. Activity inside it does not
+  reflect impact on a real system.
 
 ------------------------------------------------------------------------
 
-## Design Principle
-
-> **Python establishes the facts; the LLM explains the facts.**
-
-Deterministic analysis is treated as the authoritative security
-evidence, while the language model converts those findings into
-human-readable intelligence.
-
-------------------------------------------------------------------------
-
-## Deployment Architecture
-
-The deployment uses two VirtualBox VMs connected through a Host-only
-network:
-
-``` text
-┌───────────────────────┐
-│     Kali Linux VM     │
-│   Controlled Attacker │
-└──────────┬────────────┘
-           │
-           │ Host-only Network
-           ▼
-┌───────────────────────┐
-│      Ubuntu VM        │
-│   Cowrie Honeypot     │
-└──────────┬────────────┘
-           │
-           ▼
-      Cowrie JSON
-           │
-           ▼
-     Python + MySQL
-           │
-           ▼
-   Security Intelligence
-           │
-           ▼
-      Flask Dashboard
-```
-
-The honeypot VM uses NAT for package installation/internet access and a
-Host-only adapter for isolated communication with the attacker VM.
-
-------------------------------------------------------------------------
-
-## Cowrie Setup
-
-### Install dependencies
-
-``` bash
-sudo apt update
-sudo apt install -y git python3-venv python3-pip
-```
-
-### Install Cowrie
-
-``` bash
-git clone https://github.com/cowrie/cowrie.git
-cd cowrie
-python3 -m venv cowrie-env
-source cowrie-env/bin/activate
-pip install -e .
-```
-
-For the pip-based installation, the configuration template is located
-at:
-
-``` text
-src/cowrie/data/etc/cowrie.cfg.dist
-```
-
-Create a working configuration:
-
-``` bash
-cp src/cowrie/data/etc/cowrie.cfg.dist \
-   src/cowrie/data/etc/cowrie.cfg
-```
-
-Start and verify Cowrie:
-
-``` bash
-cowrie start
-cowrie status
-sudo ss -tlnp | grep 2222
-```
-
-------------------------------------------------------------------------
-
-## Controlled Attack Testing
-
-From Kali, verify connectivity:
-
-``` bash
-ping <HONEYPOT_HOST_ONLY_IP>
-```
-
-Then connect to Cowrie:
-
-``` bash
-ssh -p 2222 root@<HONEYPOT_HOST_ONLY_IP>
-```
-
-Example telemetry-generating commands:
-
-``` bash
-whoami
-id
-uname -a
-ls -la
-cat /etc/passwd
-ps aux
-ifconfig
-history
-exit
-```
-
-Only perform these tests against systems you own or are explicitly
-authorized to test.
-
-------------------------------------------------------------------------
-
-## Log Collection
-
-Cowrie generates structured events such as:
-
-``` text
-cowrie.session.connect
-cowrie.login.success
-cowrie.login.failed
-cowrie.command.input
-cowrie.session.closed
-```
-
-Example:
-
-``` bash
-tail -50 var/log/cowrie/cowrie.json
-```
-
-Raw session logs are not tracked in Git because generated telemetry can
-contain IP addresses and other runtime data.
-
-------------------------------------------------------------------------
-
-## Database
-
-HoneyWatch uses MySQL to store structured honeypot telemetry,
-separating:
-
--   Session metadata
--   Authentication attempts
--   Command events
-
-This allows the intelligence modules to query structured evidence
-instead of repeatedly parsing raw JSON.
-
-------------------------------------------------------------------------
-
-## Environment Variables
-
-Database credentials should be supplied through environment variables.
-
-### Linux
-
-``` bash
-export COWRIE_DB_PASSWORD="your-password"
-```
-
-### Windows PowerShell
-
-``` powershell
-$env:COWRIE_DB_PASSWORD="your-password"
-```
-
-Never commit passwords, API keys, access tokens, `.env` files, or
-sensitive logs.
-
-------------------------------------------------------------------------
-
-## Running HoneyWatch
-
-After configuring the database and required services:
-
-``` bash
-python3 dashboard/app.py
-```
-
-Open:
-
-``` text
-http://127.0.0.1:5000/
-```
-
-------------------------------------------------------------------------
-
-## Project Structure
+## Project structure
 
 ``` text
 HoneyWatch/
 ├── dashboard/
-│   ├── app.py
-│   └── templates/
-├── ai_mitigation.py
-├── ai_summarizer.py
-├── bot_human_classifier.py
+│   ├── app.py                  # Flask API + dashboard (starts the watcher when run directly)
+│   └── templates/dashboard.html
+├── docs/THREAT_MODEL.md        # Threat model and security audit
+├── schema/mysql.sql            # MySQL schema
+├── log_watcher.py              # Real-time Cowrie log ingestion
+├── parse_logs.py               # Separate batch importer
+├── db_client.py                # MySQL client (SQLite only when explicitly chosen)
 ├── evidence_analyzer.py
-├── parse_logs.py
-├── database_test.py
-├── db_client.py
-├── log_watcher.py
-├── report_generator.py
-├── seed_vm_logs.py
-├── test_app.py
-├── cowrie.cfg
-├── .gitignore
+├── bot_human_classifier.py
+├── ai_summarizer.py
+├── ai_mitigation.py
+├── report_generator.py         # PDF executive report
+├── seed_vm_logs.py             # Demo data for SQLite demo mode
+├── database_test.py            # Session lookup helpers
+├── cowrie.cfg                  # Reference Cowrie configuration (upstream placeholders only)
+├── test_*.py, test_dashboard_xss.js
+├── requirements.txt
 └── README.md
 ```
 
 ------------------------------------------------------------------------
 
-## Limitations
+## Technology stack
 
--   Cowrie operates as a low-interaction honeypot environment.
--   Behavioral classification is heuristic and cannot definitively prove
-    whether activity was automated.
--   Local language models can still produce incorrect interpretations.
--   The demonstrated deployment is a controlled laboratory environment.
--   An observed command does not by itself prove successful execution,
-    compromise, malware execution, or real-world impact.
+**Security:** Cowrie SSH/Telnet honeypot, Kali Linux, Ubuntu,
+behavioural heuristics, threat modelling
 
-------------------------------------------------------------------------
+**Backend & data:** Python, Flask, MySQL, ReportLab (PDF), JSON log
+processing
 
-## Security & Ethics
+**AI:** local Llama 3.2 3B via Ollama (optional), deterministic evidence
+analysis, constrained prompting
 
-HoneyWatch is intended for controlled cybersecurity research, education,
-and defensive monitoring.
-
-Attack simulations should only be performed against systems that you own
-or have explicit authorization to test.
-
-The project is not intended to replace production-grade firewalls,
-IDS/IPS, SIEM platforms, endpoint protection, or other security
-controls.
+**Infrastructure & testing:** VirtualBox, Git/GitHub, `unittest`,
+Node.js test runner
 
 ------------------------------------------------------------------------
 
-## Project Status
+## My contribution
 
-**Academic Cybersecurity Project --- Active Development**
+I built and maintain the **Security Intelligence / Analysis Layer**:
 
-HoneyWatch combines honeypot telemetry collection, deterministic
-security analysis, behavioral heuristics, local LLM-based summarization,
-defensive recommendations, dashboard monitoring, and executive reporting
-into a single controlled security-monitoring workflow.
+- **Evidence Analyzer:** deterministic evidence extraction,
+  authentication analysis, reconnaissance detection, command
+  interpretation
+- **Bot/Human Behavioural Classifier:** explainable 0–100 automation
+  scoring with evidence thresholds
+- **AI Attack Summarizer:** local Llama 3.2 3B via Ollama, a
+  verified-evidence-to-LLM pipeline, prompt constraints against
+  unsupported claims
+- **Mitigation Engine:** rule-based defensive recommendations with no
+  automatic blocking
+
+After the original academic project ended, I continued it alone and
+carried out the engineering hardening on the `hardening/telemetry-audit`
+branch: reliable ingestion, the MySQL schema and isolated integration
+tests, the security audit and threat model, data-integrity fixes, and
+the verification work summarised above.
+
+------------------------------------------------------------------------
+
+## Security & ethics
+
+HoneyWatch is intended for controlled cybersecurity research, education
+and defensive monitoring. Only perform attack simulations against
+systems you own or are explicitly authorised to test. It is not a
+replacement for production firewalls, IDS/IPS, SIEM or endpoint
+protection.
