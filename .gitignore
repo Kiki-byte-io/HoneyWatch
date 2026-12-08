@@ -20,3 +20,4 @@ cowrie/var/lib/
 *.sqlite
 *.db
 *.pdf
+.venv/
